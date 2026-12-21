@@ -2972,6 +2972,14 @@ def maximum(x, y, propagate_nan: constexpr = PropagateNan.NONE, _semantic=None):
 
 
 @builtin
+def _use_native_minmax(input, propagate_nan, _semantic=None):
+    # Only maxnum/minnum can use the native 16-bit reduction path.
+    return constexpr(getattr(_semantic.builder.options, "use_native_16bit_minmax", False)
+                     and (input.dtype.is_fp16() or input.dtype.is_bf16())
+                     and _unwrap_if_constexpr(propagate_nan) == PropagateNan.NONE)
+
+
+@builtin
 def clamp(x, min, max, propagate_nan: constexpr = PropagateNan.NONE, _semantic=None):
     """
     Clamps the input tensor :code:`x` within the range [min, max].

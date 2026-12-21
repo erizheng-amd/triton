@@ -704,7 +704,9 @@ def test_compile_only_tanh_bf16_hip(arch, warp_size, native):
 
 @pytest.mark.parametrize("dtype, native_op", [("bf16", r"v_pk_{op}_num_bf16"), ("fp16", r"v_(pk_)?{op}_num_f16")])
 @pytest.mark.parametrize("op", ["max", "min"])
-def test_compile_only_16bit_max_min_no_promotion_gfx1250(dtype, native_op, op):
+@pytest.mark.parametrize("target", [GPUTarget("hip", "gfx1250", 32), GPUTarget("hip", "gfx950", 64),
+                                    GPUTarget("cuda", 90, 32)], ids=["gfx1250", "gfx950", "sm90"])
+def test_compile_only_16bit_max_min_promotion(dtype, native_op, op, target):
 
     @triton.jit
     def reduce_kernel(src, dst, IS_MAX: tl.constexpr):
@@ -718,9 +720,13 @@ def test_compile_only_16bit_max_min_no_promotion_gfx1250(dtype, native_op, op):
 
     src = ASTSource(fn=reduce_kernel, signature={"src": f"*{dtype}", "dst": "*fp32", "IS_MAX": "constexpr"},
                     constexprs={"IS_MAX": op == "max"})
-    compiled = triton.compile(src, target=GPUTarget("hip", "gfx1250", 32))
+    compiled = triton.compile(src, target=target)
     ttir = compiled.asm["ttir"]
     elem_ty = {"bf16": "bf16", "fp16": "f16"}[dtype]
+    if target.arch != "gfx1250":
+        assert re.search(rf"arith\.extf %\S+ : tensor<128x{elem_ty}", ttir)
+        assert re.search(rf"arith\.{op}numf %\S+, %\S+ : f32\b", ttir)
+        return
     assert re.search(rf"arith\.{op}numf %\S+, %\S+ : {elem_ty}\b", ttir)
     assert not re.search(rf"arith\.extf %\S+ : tensor<128x{elem_ty}", ttir)
     asm = compiled.asm["amdgcn"]
@@ -745,8 +751,9 @@ def test_compile_only_bf16_max_min_masked_constant_gfx1250(op):
                     constexprs={"IS_MAX": op == "max"})
     asm = triton.compile(src, target=GPUTarget("hip", "gfx1250", 32), options={"num_warps": 1}).asm["amdgcn"]
     # LCOMPILER-2879: a scalar packed-BF16 op with an inline constant must carry op_sel.
-    for line in re.findall(rf"v_pk_{op}_num_bf16 .*", asm):
-        assert "op_sel:" in line or not re.search(r",\s*-?\d+\.\d+\b", line)
+    ops = re.findall(rf"v_pk_{op}_num_bf16 .*, 1\.0\b.*", asm)
+    assert ops
+    assert all("op_sel:[0,1]" in line for line in ops)
 
 
 @pytest.mark.parametrize("op", ["max", "min"])

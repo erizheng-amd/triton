@@ -484,6 +484,10 @@ class HIPOptions:
             extern_libs[lib] = get_amd_bitcode_path(lib)
         object.__setattr__(self, 'extern_libs', tuple(extern_libs.items()))
 
+    @property
+    def use_native_16bit_minmax(self):
+        return self.base_arch == "gfx1250"
+
     def hash(self):
         hash_dict = dict(self.__dict__)
         # Linking is order-sensitive when libraries provide overlapping symbols.

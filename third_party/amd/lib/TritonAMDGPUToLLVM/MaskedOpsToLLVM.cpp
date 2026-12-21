@@ -72,20 +72,21 @@ public:
             << "Multicast with bit width " << vecBits << " is not supported on "
             << targetInfo.getArch() << " falling back to regular load";
       }
-      // Emit a regular load. A one-element vector is loaded as a scalar:
-      // InstCombine scalarizes packed arithmetic that consumes <1 x T> loads,
-      // which keeps LLVM from merging adjacent loads and packed ops.
+      // On CDNA5, <1 x bf16> loads cause InstCombine to scalarize packed
+      // arithmetic before LLVM can merge adjacent loads.
       auto vecTy = dyn_cast<VectorType>(elemTy);
-      Type loadTy = vecTy && vecTy.getNumElements() == 1
-                        ? vecTy.getElementType()
-                        : elemTy;
+      bool scalarize =
+          targetInfo.getISAFamily() == triton::amdgpu::ISAFamily::CDNA5 &&
+          vecTy && vecTy.getNumElements() == 1 &&
+          vecTy.getElementType().isBF16();
+      Type loadTy = scalarize ? vecTy.getElementType() : elemTy;
       auto load =
           LLVM::LoadOp::create(rewriter, loadLoc, loadTy, ptr, /*alignment*/ 0,
                                volatileFlag, nonTmpFlag);
       if (loadOp.getForceNoAlias()) {
         AMD::addLocalLoadNoAliasScope(load);
       }
-      if (loadTy == elemTy)
+      if (!scalarize)
         return load;
       return b.insert_element(elemTy, b.undef(elemTy), load, b.i32_val(0));
     };

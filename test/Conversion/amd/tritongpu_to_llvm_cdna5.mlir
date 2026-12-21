@@ -199,7 +199,7 @@ module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 2 : i32, "ttg.thr
   tt.func @partitioned_shared_padded_local_load() -> tensor<16x16xf16, #blocked> {
     // Allocate and then load from partitioned shared memory
     // COMMON: llvm.mlir.addressof @global_smem
-    // COMMON-COUNT-4: llvm.load {{.*}} : !llvm.ptr<3> -> {{f16|vector<[0-9]+xf16>}}
+    // COMMON-COUNT-4: llvm.load {{.*}} : !llvm.ptr<3> -> vector<{{[0-9]+}}xf16>
     %0 = ttg.local_alloc {allocation.offset = [0 : i32, 65536 : i32, 128 : i32, 65664 : i32]} : () -> !ttg.memdesc<16x16xf16, #partitioned, #smem, mutable>
     %1 = ttg.local_load %0 : !ttg.memdesc<16x16xf16, #partitioned, #smem, mutable> -> tensor<16x16xf16, #blocked>
     tt.return %1 : tensor<16x16xf16, #blocked>
@@ -285,6 +285,20 @@ module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 1 : i32, "ttg.thr
     // COMMON: llvm.intr.fma({{.*}}) : (vector<2xbf16>, vector<2xbf16>, vector<2xbf16>) -> vector<2xbf16>
     %0 = math.fma %arg0, %arg1, %arg2 : tensor<64xbf16, #blocked>
     tt.return %0 : tensor<64xbf16, #blocked>
+  }
+
+  // COMMON-LABEL: @int_to_bf16
+  tt.func @int_to_bf16(%a: tensor<64xi32, #blocked>, %b: tensor<64xi8, #blocked>, %c: i32) -> (tensor<64xbf16, #blocked>, tensor<64xbf16, #blocked>, bf16) {
+    // COMMON-COUNT-2: llvm.sitofp {{.*}} : i32 to f32
+    // COMMON: llvm.fptrunc {{.*}} : vector<2xf32> to vector<2xbf16>
+    // COMMON-COUNT-2: llvm.sitofp {{.*}} : i8 to f32
+    // COMMON: llvm.fptrunc {{.*}} : vector<2xf32> to vector<2xbf16>
+    // COMMON: llvm.sitofp {{.*}} : i32 to f32
+    // COMMON: llvm.fptrunc {{.*}} : f32 to bf16
+    %0 = arith.sitofp %a : tensor<64xi32, #blocked> to tensor<64xbf16, #blocked>
+    %1 = arith.sitofp %b : tensor<64xi8, #blocked> to tensor<64xbf16, #blocked>
+    %2 = arith.sitofp %c : i32 to bf16
+    tt.return %0, %1, %2 : tensor<64xbf16, #blocked>, tensor<64xbf16, #blocked>, bf16
   }
 
   // COMMON-LABEL: @bf16_maxnumf_minnumf

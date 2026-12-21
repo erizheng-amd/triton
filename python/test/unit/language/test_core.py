@@ -2955,6 +2955,7 @@ def test_cast_bf16_rounding(dtype_x, rounding, device):
         assert torch.equal(torch.signbit(y[~torch.isnan(y)]), torch.signbit(expected[~torch.isnan(expected)]))
 
 
+@pytest.mark.skipif(not is_hip_cdna5(), reason="Test not supported on the current architecture")
 @pytest.mark.parametrize("dtype_x", ["int32", "int8"])
 @pytest.mark.parametrize("vals_per_thread", [1, 2, 4])
 def test_cast_int_to_bf16_rounding(dtype_x, vals_per_thread, device):

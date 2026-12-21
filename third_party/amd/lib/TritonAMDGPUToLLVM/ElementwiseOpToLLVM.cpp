@@ -217,8 +217,6 @@ static SmallVector<Value> S8_to_Bf16(Location loc,
 
 struct SIToFPOpConversion
     : ElementwiseOpConversionBase<arith::SIToFPOp, SIToFPOpConversion> {
-  using ElementwiseOpConversionBase::ElementwiseOpConversionBase;
-
   explicit SIToFPOpConversion(LLVMTypeConverter &typeConverter,
                               ModuleAxisInfoAnalysis &axisAnalysisPass,
                               ISAFamily isaFamily,
@@ -238,8 +236,7 @@ struct SIToFPOpConversion
       auto outVals = S8_to_Bf16(loc, rewriter, inVals);
       assert(outVals.size() == 4);
       return outVals;
-    } else if (outElemTy.isBF16() && (isaFamily == ISAFamily::CDNA4 ||
-                                      isaFamily == ISAFamily::CDNA5)) {
+    } else if (outElemTy.isBF16() && isaFamily == ISAFamily::CDNA5) {
       // Round through FP32 with v_cvt_pk_bf16_f32, two values at a time.
       auto b = TritonLLVMOpBuilder(loc, rewriter);
       auto toF32 = [&](Value v) -> Value {
@@ -247,14 +244,9 @@ struct SIToFPOpConversion
       };
       if (operands.size() == 1)
         return {b.fptrunc(bf16_ty, toF32(operands[0][0]))};
-      auto f32VecTy = vec_ty(f32_ty, 2);
-      Value f32Vec = b.undef(f32VecTy);
-      for (int i = 0; i < 2; ++i)
-        f32Vec = b.insert_element(f32VecTy, f32Vec, toF32(operands[i][0]),
-                                  b.i32_val(i));
-      Value bf16Vec = b.fptrunc(vec_ty(bf16_ty, 2), f32Vec);
-      return {b.extract_element(bf16_ty, bf16Vec, b.i32_val(0)),
-              b.extract_element(bf16_ty, bf16Vec, b.i32_val(1))};
+      Value pair = packLLVector(
+          loc, {toF32(operands[0][0]), toF32(operands[1][0])}, rewriter);
+      return unpackLLVector(loc, b.fptrunc(vec_ty(bf16_ty, 2), pair), rewriter);
     } else if (outElemTy.isBF16()) {
       auto value =
           LLVM::SIToFPOp::create(rewriter, loc, f32_ty, operands[0][0]);
